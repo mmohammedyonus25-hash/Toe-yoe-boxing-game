@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Toe II Toe (Inspired)</title>
+  <style>
+    body {
+      margin: 0;
+      background: #0f1f0f;
+      color: #cde6a5;
+      font-family: monospace;
+      text-align: center;
+    }
+    #gameCanvas {
+      display: block;
+      margin: 0 auto;
+      background: #1b2b1b;
+      image-rendering: pixelated;
+      border: 4px solid #cde6a5;
+    }
+    #hud {
+      margin-top: 8px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Toe II Toe (Inspired)</h1>
+  <canvas id="gameCanvas" width="320" height="180"></canvas>
+  <div id="hud">
+    <p>Controls: A = Jab, S = Block, D = Duck · R = Restart</p>
+    <p>Round length: 20 seconds · Beat the CPU in a planted slugfest.</p>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const keys = {};
+    window.addEventListener("keydown", e => keys[e.key.toLowerCase()] = true);
+    window.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+    const ROUND_TIME = 20; // seconds
+
+    const game = {
+      state: "fight", // fight, ko
+      message: "",
+      timer: ROUND_TIME
+    };
+
+    function createFighter(x, facing) {
+      return {
+        x,
+        y: 120,
+        facing, // 1 = right, -1 = left
+        hp: 100,
+        maxHp: 100,
+        action: "idle", // idle, jab, block, duck, hit
+        actionTimer: 0,
+        cooldown: 0,
+        recoverable: 0
+      };
+    }
+
+    const player = createFighter(90, 1);
+    const enemy = createFighter(230, -1);
+
+    let enemyAI = {
+      timer: 0,
+      reactTimer: 0
+    };
+
+    function update(dt) {
+      if (game.state !== "fight") {
+        if (keys["r"]) resetGame();
+        return;
+      }
+
+      // Timer
+      game.timer -= dt;
+      if (game.timer <= 0) {
+        game.timer = 0;
+        endByTime();
+      }
+
+      // Player input
+      if (player.cooldown > 0) player.cooldown -= dt;
+      if (player.actionTimer > 0) player.actionTimer -= dt;
+      else if (player.action !== "hit") player.action = "idle";
+
+      if (player.cooldown <= 0) {
+        if (keys["a"]) { // jab
+          player.action = "jab";
+          player.actionTimer = 0.25;
+          player.cooldown = 0.4;
+          tryHit(player, enemy);
+        } else if (keys["s"]) { // block
+          player.action = "block";
+          player.actionTimer = 0.4;
+          player.cooldown = 0.2;
+        } else if (keys["d"]) { // duck
+          player.action = "duck";
+          player.actionTimer = 0.4;
+          player.cooldown = 0.3;
+        }
+      }
+
+      // Enemy AI: mixes random and reaction
+      enemyAI.timer -= dt;
+      enemyAI.reactTimer -= dt;
+
+      // Simple reaction: if player jabs and enemy can act, try to block
+      if (player.action === "jab" && enemyAI.reactTimer <= 0 && enemy.cooldown <= 0) {
+        enemy.action = "block";
+        enemy.actionTimer = 0.35;
+        enemy.cooldown = 0.2;
+        enemyAI.reactTimer = 0.5;
+      }
+
+      if (enemy.cooldown > 0) enemy.cooldown -= dt;
+      if (enemy.actionTimer > 0) enemy.actionTimer -= dt;
+      else if (enemy.action !== "hit") enemy.action = "idle";
+
+      if (enemyAI.timer <= 0 && enemy.cooldown <= 0) {
+        enemyAI.timer = 0.5 + Math.random() * 0.8;
+        const choice = Math.random();
+        if (choice < 0.5) {
+          // jab
+          enemy.action = "jab";
+          enemy.actionTimer = 0.25;
+          enemy.cooldown = 0.4;
+          tryHit(enemy, player);
+        } else if (choice < 0.8) {
+          // block
+          enemy.action = "block";
+          enemy.actionTimer = 0.4;
+          enemy.cooldown = 0.2;
+        } else {
+          // duck
+          enemy.action = "duck";
+          enemy.actionTimer = 0.4;
+          enemy.cooldown = 0.3;
+        }
+      }
+
+      // Check KO
+      if (player.hp <= 0 || enemy.hp <= 0) {
+        game.state = "ko";
+        if (player.hp <= 0 && enemy.hp <= 0) game.message = "Double KO!";
+        else if (player.hp <= 0) game.message = "You Lose!";
+        else game.message = "You Win!";
+      }
+    }
+
+    function endByTime() {
+      game.state = "ko";
+      if (player.hp === enemy.hp) game.message = "Time! Draw!";
+      else if (player.hp > enemy.hp) game.message = "Time! You Win!";
+      else game.message = "Time! You Lose!";
+    }
+
+    function tryHit(attacker, defender) {
+      const isDefending = defender.action === "block" || defender.action === "duck";
+      if (isDefending) {
+        // light chip damage on block
+        if (defender.action === "block") {
+          defender.hp -= 3;
+          defender.recoverable += 2;
+        }
+        return;
+      }
+
+      const damage = 12;
+      defender.hp -= damage;
+      if (defender.hp < 0) defender.hp = 0;
+      defender.action = "hit";
+      defender.actionTimer = 0.2;
+    }
+
+    function drawBackground() {
+      ctx.fillStyle = "#0f1f0f";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Floor
+      ctx.fillStyle = "#1b2b1b";
+      ctx.fillRect(0, 130, canvas.width, 50);
+
+      // Simple crowd
+      ctx.fillStyle = "#243524";
+      for (let i = 0; i < 60; i++) {
+        const x = (i * 5 + (i * 13) % 37) % canvas.width;
+        const y = 40 + (i * 7) % 40;
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+
+    function drawFighter(f) {
+      const baseX = f.x;
+      const baseY = f.y;
+
+      const dark = "#1b2b1b";
+      const mid = "#3b5b3b";
+      const light = "#cde6a5";
+
+      // Body
+      ctx.fillStyle = mid;
+      ctx.fillRect(baseX - 6, baseY - 24, 12, 20);
+
+      // Head
+      ctx.fillStyle = light;
+      ctx.fillRect(baseX - 5, baseY - 34, 10, 10);
+
+      // Legs
+      ctx.fillStyle = dark;
+      ctx.fillRect(baseX - 6, baseY - 4, 5, 8);
+      ctx.fillRect(baseX + 1, baseY - 4, 5, 8);
+
+      // Arms / action
+      ctx.fillStyle = mid;
+      if (f.action === "jab") {
+        const dir = f.facing;
+        ctx.fillRect(baseX + (dir * 6), baseY - 24, 6 * dir, 6);
+        ctx.fillStyle = light;
+        ctx.fillRect(baseX + (dir * 12), baseY - 24, 4, 4);
+      } else if (f.action === "block") {
+        ctx.fillRect(baseX - 8, baseY - 26, 16, 8);
+      } else if (f.action === "duck") {
+        ctx.fillRect(baseX - 6, baseY - 20, 12, 14);
+        ctx.fillStyle = light;
+        ctx.fillRect(baseX - 5, baseY - 26, 10, 8);
+      } else if (f.action === "hit") {
+        ctx.fillRect(baseX - 7, baseY - 24, 14, 20);
+      } else {
+        ctx.fillRect(baseX - 10, baseY - 24, 4, 10);
+        ctx.fillRect(baseX + 6, baseY - 24, 4, 10);
+      }
+    }
+
+    function drawHPBar(x, y, fighter, label) {
+      const w = 100;
+      const h = 8;
+      ctx.fillStyle = "#1b2b1b";
+      ctx.fillRect(x, y, w, h);
+      const ratio = fighter.hp / fighter.maxHp;
+      ctx.fillStyle = "#cde6a5";
+      ctx.fillRect(x, y, w * ratio, h);
+      ctx.fillStyle = "#cde6a5";
+      ctx.font = "8px monospace";
+      ctx.fillText(label, x, y - 2);
+    }
+
+    function drawTimer() {
+      ctx.fillStyle = "#cde6a5";
+      ctx.font = "10px monospace";
+      const t = Math.ceil(game.timer);
+      const text = `TIME: ${t}s`;
+      const w = ctx.measureText(text).width;
+      ctx.fillText(text, (canvas.width - w) / 2, 16);
+    }
+
+    function drawUI() {
+      drawHPBar(20, 28, player, "YOU");
+      drawHPBar(canvas.width - 120, 28, enemy, "CPU");
+      drawTimer();
+
+      if (game.state === "ko") {
+        ctx.fillStyle = "#0f1f0fcc";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#cde6a5";
+        ctx.font = "16px monospace";
+        const msg = game.message;
+        const w = ctx.measureText(msg).width;
+        ctx.fillText(msg, (canvas.width - w) / 2, 90);
+
+        ctx.font = "10px monospace";
+        const sub = "Press R to restart";
+        const sw = ctx.measureText(sub).width;
+        ctx.fillText(sub, (canvas.width - sw) / 2, 110);
+      }
+    }
+
+    function resetGame() {
+      player.hp = player.maxHp;
+      enemy.hp = enemy.maxHp;
+      player.action = "idle";
+      enemy.action = "idle";
+      player.cooldown = 0;
+      enemy.cooldown = 0;
+      game.state = "fight";
+      game.message = "";
+      game.timer = ROUND_TIME;
+      enemyAI.timer = 0.5;
+      enemyAI.reactTimer = 0;
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = (now - last) / 1000;
+      last = now;
+
+      update(dt);
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawBackground();
+      drawFighter(player);
+      drawFighter(enemy);
+      drawUI();
+
+      requestAnimationFrame(loop);
+    }
+
+    loop(performance.now());
+  </script>
+</body>
+</html>
